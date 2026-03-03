@@ -1,0 +1,154 @@
+import Foundation
+
+// MARK: - CLI Argument Parsing
+
+let args = Array(CommandLine.arguments.dropFirst())
+
+func printUsage() {
+    let usage = """
+        Usage: miccam-check [options]
+               miccam-check watch [options]
+
+        Oneshot mode (default):
+          Check current camera/mic status and exit.
+          --verbose    Show detailed device information
+
+        Watch mode:
+          Monitor status changes and execute commands.
+          --on-activate <cmd>           Run when any device becomes active (all OFF → any ON)
+          --on-deactivate <cmd>         Run when all devices become inactive (any ON → all OFF)
+          --on-mic-activate <cmd>       Run when mic becomes active
+          --on-mic-deactivate <cmd>     Run when mic becomes inactive
+          --on-camera-activate <cmd>    Run when camera becomes active
+          --on-camera-deactivate <cmd>  Run when camera becomes inactive
+
+        Exit codes (oneshot mode):
+          0  Camera and mic are both inactive
+          1  Camera or mic is active
+          2  Error
+        """
+    fputs(usage, stderr)
+}
+
+// Parse mode
+var isWatchMode = false
+var isVerbose = false
+var remainingArgs = args
+
+if let firstArg = remainingArgs.first {
+    if firstArg == "watch" {
+        isWatchMode = true
+        remainingArgs.removeFirst()
+    } else if firstArg == "--help" || firstArg == "-h" {
+        printUsage()
+        exit(0)
+    }
+}
+
+// Parse options
+var callbacks = WatchCallbacks()
+var i = 0
+while i < remainingArgs.count {
+    let arg = remainingArgs[i]
+    switch arg {
+    case "--verbose":
+        isVerbose = true
+    case "--on-activate":
+        i += 1
+        guard i < remainingArgs.count else {
+            fputs("Error: --on-activate requires an argument\n", stderr)
+            exit(2)
+        }
+        callbacks.onActivate = remainingArgs[i]
+    case "--on-deactivate":
+        i += 1
+        guard i < remainingArgs.count else {
+            fputs("Error: --on-deactivate requires an argument\n", stderr)
+            exit(2)
+        }
+        callbacks.onDeactivate = remainingArgs[i]
+    case "--on-mic-activate":
+        i += 1
+        guard i < remainingArgs.count else {
+            fputs("Error: --on-mic-activate requires an argument\n", stderr)
+            exit(2)
+        }
+        callbacks.onMicActivate = remainingArgs[i]
+    case "--on-mic-deactivate":
+        i += 1
+        guard i < remainingArgs.count else {
+            fputs("Error: --on-mic-deactivate requires an argument\n", stderr)
+            exit(2)
+        }
+        callbacks.onMicDeactivate = remainingArgs[i]
+    case "--on-camera-activate":
+        i += 1
+        guard i < remainingArgs.count else {
+            fputs("Error: --on-camera-activate requires an argument\n", stderr)
+            exit(2)
+        }
+        callbacks.onCameraActivate = remainingArgs[i]
+    case "--on-camera-deactivate":
+        i += 1
+        guard i < remainingArgs.count else {
+            fputs("Error: --on-camera-deactivate requires an argument\n", stderr)
+            exit(2)
+        }
+        callbacks.onCameraDeactivate = remainingArgs[i]
+    case "--help", "-h":
+        printUsage()
+        exit(0)
+    default:
+        fputs("Error: Unknown option: \(arg)\n", stderr)
+        printUsage()
+        exit(2)
+    }
+    i += 1
+}
+
+// MARK: - Execution
+
+let cameraDetector = CameraDetector()
+let micDetector = MicDetector()
+
+if isWatchMode {
+    let stateManager = StateManager(
+        cameraDetector: cameraDetector,
+        micDetector: micDetector,
+        callbacks: callbacks
+    )
+    stateManager.start()
+
+    // Print initial state
+    let camState = cameraDetector.isAnyRunning
+    let micState = micDetector.isAnyRunning
+    fputs("Watching... (camera: \(camState ? "ON" : "off"), mic: \(micState ? "ON" : "off"))\n", stderr)
+
+    // Keep running via RunLoop
+    withExtendedLifetime(stateManager) {
+        RunLoop.current.run()
+    }
+} else {
+    // Oneshot mode
+    let cameraRunning = cameraDetector.isAnyRunning
+    let micRunning = micDetector.isAnyRunning
+
+    if isVerbose {
+        let cameraDevices = cameraDetector.getDevices()
+        let micDevices = micDetector.getDevices()
+
+        print("Camera: \(cameraRunning ? "ON" : "off")")
+        for device in cameraDevices {
+            print("  - \(device.name): \(device.isRunning ? "IN USE" : "idle")")
+        }
+        print("Mic: \(micRunning ? "ON" : "off")")
+        for device in micDevices {
+            print("  - \(device.name): \(device.isRunning ? "IN USE" : "idle")")
+        }
+    } else {
+        let json = "{\"camera\":\(cameraRunning),\"mic\":\(micRunning)}"
+        print(json)
+    }
+
+    exit(cameraRunning || micRunning ? 1 : 0)
+}
