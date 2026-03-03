@@ -16,6 +16,8 @@ final class StateManager {
 
     private var lastCameraState: Bool
     private var lastMicState: Bool
+    private var debounceWorkItem: DispatchWorkItem?
+    private let debounceInterval: TimeInterval = 0.5
 
     init(cameraDetector: CameraDetector, micDetector: MicDetector, callbacks: WatchCallbacks) {
         self.cameraDetector = cameraDetector
@@ -26,16 +28,25 @@ final class StateManager {
         self.lastMicState = micDetector.isAnyRunning
 
         cameraDetector.onStateChange = { [weak self] in
-            self?.handleStateChange()
+            self?.scheduleStateChange()
         }
         micDetector.onStateChange = { [weak self] in
-            self?.handleStateChange()
+            self?.scheduleStateChange()
         }
     }
 
     func start() {
         cameraDetector.startListening()
         micDetector.startListening()
+    }
+
+    private func scheduleStateChange() {
+        debounceWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.handleStateChange()
+        }
+        debounceWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + debounceInterval, execute: workItem)
     }
 
     private func handleStateChange() {
