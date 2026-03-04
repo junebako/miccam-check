@@ -17,7 +17,7 @@ final class StateManager {
     private var lastCameraState: Bool
     private var lastMicState: Bool
     private var debounceWorkItem: DispatchWorkItem?
-    private let debounceInterval: TimeInterval = 0.5
+    private let debounceInterval: TimeInterval = 5.0
 
     init(cameraDetector: CameraDetector, micDetector: MicDetector, callbacks: WatchCallbacks) {
         self.cameraDetector = cameraDetector
@@ -55,6 +55,22 @@ final class StateManager {
 
         let oldAnyActive = lastCameraState || lastMicState
         let newAnyActive = newCameraState || newMicState
+
+        // 変化がなければ何もしない
+        guard newCameraState != lastCameraState || newMicState != lastMicState else { return }
+
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        fputs("[\(timestamp)] camera: \(lastCameraState ? "ON" : "off")→\(newCameraState ? "ON" : "off"), mic: \(lastMicState ? "ON" : "off")→\(newMicState ? "ON" : "off")\n", stderr)
+
+        // アクティブなデバイスを詳細ログに出力
+        if newMicState {
+            let activeMics = micDetector.getDevices().filter { $0.isRunning }.map { $0.name }
+            fputs("  mic active: \(activeMics.joined(separator: ", "))\n", stderr)
+        }
+        if newCameraState {
+            let activeCams = cameraDetector.getDevices().filter { $0.isRunning }.map { $0.name }
+            fputs("  camera active: \(activeCams.joined(separator: ", "))\n", stderr)
+        }
 
         // Per-device callbacks
         if newCameraState != lastCameraState {
