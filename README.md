@@ -1,0 +1,157 @@
+# miccam-check
+
+macOS でカメラ・マイクの使用状態を監視し、状態変化時にコマンドを実行する CLI ツール。
+
+CoreMediaIO / CoreAudio API を使ったイベント駆動で、ポーリングなし・CPU 使用率ほぼゼロで動作する。
+
+## ユースケース
+
+- ビデオ会議中に「ON AIR」ライトを自動点灯（SwitchBot 等）
+- マイク使用中にデスクトップの通知音をミュート
+- カメラ ON/OFF を Slack のステータスに反映
+
+## 動作環境
+
+- macOS 14 (Sonoma) 以降
+- Apple Silicon / Intel
+- 外部依存ライブラリなし
+
+## インストール
+
+```bash
+git clone https://github.com/junebako/miccam-check.git
+cd miccam-check
+swift build -c release
+```
+
+バイナリは `.build/release/miccam-check` に生成される。
+
+`/usr/local/bin` にインストールする場合：
+
+```bash
+make install
+```
+
+## 使い方
+
+### ワンショットモード（デフォルト）
+
+現在の状態を確認して終了する。
+
+```bash
+$ miccam-check
+{"camera":false,"mic":true}
+
+$ miccam-check --verbose
+Camera: off
+  - MacBook Air Camera: idle
+  - Logitech StreamCam: idle
+Mic: ON
+  - MacBook Air Microphone: idle
+  - ZOOM UAC-232: IN USE
+```
+
+#### 終了コード
+
+| コード | 意味 |
+|--------|------|
+| 0 | カメラもマイクも未使用 |
+| 1 | カメラまたはマイクが使用中 |
+| 2 | エラー |
+
+### Watch モード
+
+状態変化を監視し、コマンドを実行する。
+
+```bash
+# カメラ・マイクをまとめて扱う
+miccam-check watch \
+    --on-activate "echo ON" \
+    --on-deactivate "echo OFF"
+
+# マイク・カメラを個別に扱う
+miccam-check watch \
+    --on-mic-activate "echo mic on" \
+    --on-mic-deactivate "echo mic off" \
+    --on-camera-activate "echo cam on" \
+    --on-camera-deactivate "echo cam off"
+
+# まとめ系と個別系の併用もOK
+miccam-check watch \
+    --on-activate "switchbot on" \
+    --on-deactivate "switchbot off" \
+    --on-mic-activate "echo mic started"
+```
+
+#### コールバック一覧
+
+| オプション | トリガー |
+|-----------|---------|
+| `--on-activate` | 全 OFF → いずれか ON |
+| `--on-deactivate` | いずれか ON → 全 OFF |
+| `--on-mic-activate` | マイク OFF → ON |
+| `--on-mic-deactivate` | マイク ON → OFF |
+| `--on-camera-activate` | カメラ OFF → ON |
+| `--on-camera-deactivate` | カメラ ON → OFF |
+
+コマンドは `/bin/sh -c` 経由で実行される。まとめ系と個別系は併用でき、該当するものがすべて発火する。
+
+## SwitchBot 連携の例
+
+`samples/switchbot.sh` に SwitchBot API v1.1 を使った制御スクリプトのサンプルがある。
+
+### セットアップ
+
+```bash
+# .env を作成して SwitchBot の認証情報を設定
+cp .env.example .env
+vi .env
+```
+
+```
+SWITCHBOT_TOKEN=your_token_here
+SWITCHBOT_SECRET=your_secret_here
+SWITCHBOT_DEVICE_ID=your_device_id_here
+```
+
+### 実行
+
+```bash
+miccam-check watch \
+    --on-activate "./samples/switchbot.sh on" \
+    --on-deactivate "./samples/switchbot.sh off"
+```
+
+## launchd で自動起動
+
+ログイン時に自動起動するには launchd を使う。
+
+```bash
+# テンプレートをコピーして編集
+cp com.user.miccam-check.plist.example com.user.miccam-check.plist
+vi com.user.miccam-check.plist  # パスを自分の環境に合わせて編集
+
+# LaunchAgents に配置して起動
+ln -s "$(pwd)/com.user.miccam-check.plist" ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.user.miccam-check.plist
+```
+
+### 管理コマンド
+
+```bash
+# 停止
+launchctl unload ~/Library/LaunchAgents/com.user.miccam-check.plist
+
+# ログ確認
+tail -f ~/Library/Logs/miccam-check.log
+```
+
+## 技術的な仕組み
+
+- **カメラ**: CoreMediaIO の `kCMIODevicePropertyDeviceIsRunningSomewhere` で検出
+- **マイク**: CoreAudio の `kAudioDevicePropertyDeviceIsRunningSomewhere` で検出（入力ストリームを持つデバイスのみ）
+- **イベント駆動**: Property Listener で OS からの通知を受け取る（ポーリングしない）
+- **ホットプラグ対応**: USB デバイスの接続/切断も自動検知
+- **デバウンス**: 一瞬のスパイクによる誤反応を防止（5秒）
+
+詳細は [DESIGN.md](DESIGN.md) を参照。
