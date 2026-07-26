@@ -127,7 +127,9 @@ final class AudioProcessInspector {
         )
         guard status == noErr, let cfBundleID = unmanagedBundleID else { return nil }
 
-        let bundleID = cfBundleID.takeUnretainedValue() as String
+        // kAudioProcessPropertyBundleID は +1 で返る (ヘッダに
+        // "The caller is responsible for releasing the returned CFObject" と明記されている)。
+        let bundleID = cfBundleID.takeRetainedValue() as String
         return bundleID.isEmpty ? nil : bundleID
     }
 

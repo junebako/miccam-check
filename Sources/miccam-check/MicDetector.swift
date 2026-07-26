@@ -155,7 +155,9 @@ final class MicDetector {
         )
         guard status == noErr, let cfName = unmanagedName else { return nil }
 
-        return cfName.takeUnretainedValue() as String
+        // kAudioObjectPropertyName は +1 で返る (ヘッダに
+        // "The caller is responsible for releasing the returned CFObject" と明記されている)。
+        return cfName.takeRetainedValue() as String
     }
 
     // MARK: - Listeners
