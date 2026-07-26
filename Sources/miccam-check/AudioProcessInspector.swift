@@ -172,7 +172,15 @@ final class AudioProcessInspector {
             DispatchQueue.main
         ) { [weak self] _, _ in
             guard let self else { return }
-            for processID in self.getProcessObjectIDs() ?? [] {
+            let currentProcessIDs = self.getProcessObjectIDs() ?? []
+            // AudioObjectID は同一プロセスの生存期間内でのみ有効で、時間が経つと再利用されうる。
+            // listenedProcesses に残ったままだと、破棄されたプロセスの ID を引き継いだ
+            // 新しいプロセスが「登録済み」と誤認されてリスナー登録をスキップしてしまう
+            // (このプロセスでの後続の IsRunningInput 変化を見逃す = off→ON の検出漏れ)。
+            // そのため現在生存している ID 集合との積を取り、消えた ID を追跡対象から外す。
+            // (per-process リスナーの明示的な解除は行わない方針は変えていない)
+            self.listenedProcesses.formIntersection(currentProcessIDs)
+            for processID in currentProcessIDs {
                 self.registerProcessListener(processID)
             }
             self.onStateChange?()
