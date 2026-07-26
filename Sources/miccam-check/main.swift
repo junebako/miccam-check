@@ -22,6 +22,10 @@ func printUsage() {
           --on-camera-activate <cmd>    Run when camera becomes active
           --on-camera-deactivate <cmd>  Run when camera becomes inactive
 
+        Common options:
+          --ignore-mic-app <bundle-id>  Exclude an app's mic usage from the result
+                                        (repeatable; run --verbose to see bundle IDs)
+
         Exit codes (oneshot mode):
           0  Camera and mic are both inactive
           1  Camera or mic is active
@@ -47,12 +51,20 @@ if let firstArg = remainingArgs.first {
 
 // Parse options
 var callbacks = WatchCallbacks()
+var ignoredMicApps: Set<String> = []
 var i = 0
 while i < remainingArgs.count {
     let arg = remainingArgs[i]
     switch arg {
     case "--verbose":
         isVerbose = true
+    case "--ignore-mic-app":
+        i += 1
+        guard i < remainingArgs.count else {
+            fputs("Error: --ignore-mic-app requires an argument\n", stderr)
+            exit(2)
+        }
+        ignoredMicApps.insert(remainingArgs[i])
     case "--on-activate":
         i += 1
         guard i < remainingArgs.count else {
@@ -109,8 +121,17 @@ while i < remainingArgs.count {
 // MARK: - Execution
 
 let cameraDetector = CameraDetector()
-let micDetector = MicDetector()
 let processInspector = AudioProcessInspector()
+let micDetector = MicDetector(
+    ignoredBundleIDs: ignoredMicApps,
+    processInspector: processInspector
+)
+
+if !ignoredMicApps.isEmpty && !processInspector.isAvailable {
+    fputs(
+        "Warning: Core Audio Process API is unavailable; --ignore-mic-app has no effect\n",
+        stderr)
+}
 
 if isWatchMode {
     let stateManager = StateManager(
@@ -149,7 +170,8 @@ if isWatchMode {
         if let processes = processInspector.inputProcesses(), !processes.isEmpty {
             print("  Apps using mic:")
             for process in processes {
-                print("    - \(process.bundleID ?? "(unknown)") (pid \(process.pid))")
+                let mark = process.isIgnored(by: ignoredMicApps) ? " [ignored]" : ""
+                print("    - \(process.bundleID ?? "(unknown)") (pid \(process.pid))\(mark)")
             }
         }
     } else {

@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import MiccamCheckCore
 
 struct MicDevice {
     let id: AudioObjectID
@@ -10,8 +11,16 @@ struct MicDevice {
 final class MicDetector {
     var onStateChange: (() -> Void)?
 
+    private let ignoredBundleIDs: Set<String>
+    private let processInspector: AudioProcessInspector?
+
     private var listenedDevices: Set<AudioObjectID> = []
     private var systemListenerRegistered = false
+
+    init(ignoredBundleIDs: Set<String> = [], processInspector: AudioProcessInspector? = nil) {
+        self.ignoredBundleIDs = ignoredBundleIDs
+        self.processInspector = processInspector
+    }
 
     func getDevices() -> [MicDevice] {
         let deviceIDs = getInputDeviceIDs()
@@ -25,7 +34,14 @@ final class MicDetector {
     }
 
     var isAnyRunning: Bool {
-        getInputDeviceIDs().contains { isDeviceRunning($0) }
+        let deviceRunning = getInputDeviceIDs().contains { isDeviceRunning($0) }
+        guard !ignoredBundleIDs.isEmpty else { return deviceRunning }
+
+        return MicUsage.isActive(
+            deviceRunning: deviceRunning,
+            inputProcesses: processInspector?.inputProcesses(),
+            ignoredBundleIDs: ignoredBundleIDs
+        )
     }
 
     func startListening() {
