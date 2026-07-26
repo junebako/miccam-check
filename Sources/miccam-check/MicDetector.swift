@@ -8,10 +8,20 @@ struct MicDevice {
     let isRunning: Bool
 }
 
+/// マイクの使用状態と、その判定に使ったプロセス情報。
+struct MicStatus {
+    let isRunning: Bool
+
+    /// 判定に使ったマイク入力中のプロセス一覧。
+    /// 無視リストが空のときは Process API を参照しないため nil になる。
+    let inputProcesses: [AudioProcess]?
+}
+
 final class MicDetector {
     var onStateChange: (() -> Void)?
 
-    private let ignoredBundleIDs: Set<String>
+    let ignoredBundleIDs: Set<String>
+
     private let processInspector: AudioProcessInspector
 
     private var listenedDevices: Set<AudioObjectID> = []
@@ -34,13 +44,30 @@ final class MicDetector {
     }
 
     var isAnyRunning: Bool {
-        let deviceRunning = getInputDeviceIDs().contains { isDeviceRunning($0) }
-        guard !ignoredBundleIDs.isEmpty else { return deviceRunning }
+        currentStatus().isRunning
+    }
 
-        return MicUsage.isActive(
-            deviceRunning: deviceRunning,
-            inputProcesses: processInspector.inputProcesses(),
-            ignoredBundleIDs: ignoredBundleIDs
+    /// 使用状態を判定し、判定に使ったプロセス情報も併せて返す。
+    ///
+    /// 判定とプロセス一覧を 1 回の呼び出しで返すのは、`AudioProcessInspector.inputProcesses()`
+    /// が「最後に判定として確定した集合」を記録する副作用を持つためである。表示のために
+    /// 追加で呼ぶと、その観測が確定済みとして記録され、以後の変化が握り潰される。
+    func currentStatus() -> MicStatus {
+        let deviceRunning = getInputDeviceIDs().contains { isDeviceRunning($0) }
+
+        // 無視リストが空なら Process API には一切触れない (現行の振る舞いを保つ)。
+        guard !ignoredBundleIDs.isEmpty else {
+            return MicStatus(isRunning: deviceRunning, inputProcesses: nil)
+        }
+
+        let inputProcesses = processInspector.inputProcesses()
+        return MicStatus(
+            isRunning: MicUsage.isActive(
+                deviceRunning: deviceRunning,
+                inputProcesses: inputProcesses,
+                ignoredBundleIDs: ignoredBundleIDs
+            ),
+            inputProcesses: inputProcesses
         )
     }
 

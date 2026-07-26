@@ -158,7 +158,8 @@ if isWatchMode {
 } else {
     // Oneshot mode
     let cameraRunning = cameraDetector.isAnyRunning
-    let micRunning = micDetector.isAnyRunning
+    let micStatus = micDetector.currentStatus()
+    let micRunning = micStatus.isRunning
 
     if isVerbose {
         let cameraDevices = cameraDetector.getDevices()
@@ -172,7 +173,11 @@ if isWatchMode {
         for device in micDevices {
             print("  - \(device.name): \(device.isRunning ? "IN USE" : "idle")")
         }
-        if let processes = processInspector.inputProcesses(), !processes.isEmpty {
+        // 無視リスト指定時は判定に使った一覧をそのまま使う。未指定時は判定が Process API を
+        // 参照しないため、表示のためだけにここで取得する (ワンショットにリスナーはないので
+        // inputProcesses() のスナップショット更新は影響しない)。
+        let inputProcesses = micStatus.inputProcesses ?? processInspector.inputProcesses()
+        if let processes = inputProcesses, !processes.isEmpty {
             print("  Apps using mic:")
             for process in processes {
                 let mark = process.isIgnored(by: ignoredMicApps) ? " [ignored]" : ""

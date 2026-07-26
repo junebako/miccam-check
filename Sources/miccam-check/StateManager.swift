@@ -1,4 +1,5 @@
 import Foundation
+import MiccamCheckCore
 
 struct WatchCallbacks {
     var onActivate: String?
@@ -51,7 +52,8 @@ final class StateManager {
 
     private func handleStateChange() {
         let newCameraState = cameraDetector.isAnyRunning
-        let newMicState = micDetector.isAnyRunning
+        let micStatus = micDetector.currentStatus()
+        let newMicState = micStatus.isRunning
 
         let oldAnyActive = lastCameraState || lastMicState
         let newAnyActive = newCameraState || newMicState
@@ -66,6 +68,17 @@ final class StateManager {
         if newMicState {
             let activeMics = micDetector.getDevices().filter { $0.isRunning }.map { $0.name }
             fputs("  mic active: \(activeMics.joined(separator: ", "))\n", stderr)
+
+            // 判定に使ったプロセス情報がある場合のみ出す。無視リストが未指定なら
+            // Process API を参照していないため nil になり、この行は出ない。
+            if let processes = micStatus.inputProcesses, !processes.isEmpty {
+                let apps = processes.map { process -> String in
+                    let name = process.bundleID ?? "(unknown)"
+                    let mark = process.isIgnored(by: micDetector.ignoredBundleIDs) ? " [ignored]" : ""
+                    return "\(name)\(mark)"
+                }
+                fputs("  mic apps: \(apps.joined(separator: ", "))\n", stderr)
+            }
         }
         if newCameraState {
             let activeCams = cameraDetector.getDevices().filter { $0.isRunning }.map { $0.name }
