@@ -679,6 +679,8 @@ final class AudioProcessInspector {
 
 プロセスが消滅した際のリスナー解除は行わない。既存の `MicDetector` のデバイスリスナーと同じ方針で、対象オブジェクトが破棄されれば Core Audio 側で無効になる。ただしプロセスはデバイスより頻繁に生成消滅するため、長期運用で登録数が単調増加する。実運用で問題が出たら解除処理を追加する。
 
+> **追記 (レビュー後に方針変更)**: 実機では process object が 39 個・ID が 83〜121 に密集しており、AudioObjectID の再利用が数秒単位で起きることを確認した。そのため「解除しない」方針は撤回し、`AudioObjectID` に PID を添えて追跡し、消えた ID・PID が変わった ID は `AudioObjectRemovePropertyListenerBlock` で明示的に解除する実装に変更した。実装は `Sources/miccam-check/AudioProcessInspector.swift` の `syncProcessListeners` を参照。
+
 ```swift
     // MARK: - Listeners
 

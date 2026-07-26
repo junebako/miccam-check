@@ -37,11 +37,14 @@ $ miccam-check
 $ miccam-check --verbose
 Camera: off
   - MacBook Air Camera: idle
-  - Logitech StreamCam: idle
+  - MacBook Air Desk View Camera: idle
 Mic: ON
-  - MacBook Air Microphone: idle
-  - ZOOM UAC-232: IN USE
+  - MacBook Air Microphone: IN USE
+  Apps using mic:
+    - com.apple.QuickTimePlayerX (pid 80577)
 ```
+
+`Apps using mic:` は Core Audio Process API が利用できる環境でのみ表示される。
 
 ### 監視モード: 状態変化時にコマンドを実行
 
