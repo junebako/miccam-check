@@ -64,7 +64,12 @@ while i < remainingArgs.count {
             fputs("Error: --ignore-mic-app requires an argument\n", stderr)
             exit(2)
         }
-        ignoredMicApps.insert(remainingArgs[i])
+        let bundleID = remainingArgs[i].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bundleID.isEmpty else {
+            fputs("Error: --ignore-mic-app requires a non-empty bundle ID\n", stderr)
+            exit(2)
+        }
+        ignoredMicApps.insert(bundleID)
     case "--on-activate":
         i += 1
         guard i < remainingArgs.count else {

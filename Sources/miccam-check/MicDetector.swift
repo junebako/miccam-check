@@ -12,12 +12,12 @@ final class MicDetector {
     var onStateChange: (() -> Void)?
 
     private let ignoredBundleIDs: Set<String>
-    private let processInspector: AudioProcessInspector?
+    private let processInspector: AudioProcessInspector
 
     private var listenedDevices: Set<AudioObjectID> = []
     private var systemListenerRegistered = false
 
-    init(ignoredBundleIDs: Set<String> = [], processInspector: AudioProcessInspector? = nil) {
+    init(ignoredBundleIDs: Set<String> = [], processInspector: AudioProcessInspector) {
         self.ignoredBundleIDs = ignoredBundleIDs
         self.processInspector = processInspector
     }
@@ -39,7 +39,7 @@ final class MicDetector {
 
         return MicUsage.isActive(
             deviceRunning: deviceRunning,
-            inputProcesses: processInspector?.inputProcesses(),
+            inputProcesses: processInspector.inputProcesses(),
             ignoredBundleIDs: ignoredBundleIDs
         )
     }
@@ -51,7 +51,9 @@ final class MicDetector {
             registerDeviceListener(id)
         }
 
-        guard !ignoredBundleIDs.isEmpty, let processInspector else { return }
+        // 無視リストが空なら Process API には一切触れない (現行の振る舞いを保つ)。
+        // API が使えない環境でも触れない (main.swift で警告済みなので二重に出さない)。
+        guard !ignoredBundleIDs.isEmpty, processInspector.isAvailable else { return }
         processInspector.onStateChange = { [weak self] in
             self?.onStateChange?()
         }
