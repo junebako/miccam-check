@@ -4,5 +4,6 @@
 xcuserdata/
 DerivedData/
 .DS_Store
+.superpowers/
 .env
 com.user.miccam-check.plist
