@@ -45,10 +45,11 @@ $ miccam-check
 $ miccam-check --verbose
 Camera: off
   - MacBook Air Camera: idle
-  - Logitech StreamCam: idle
+  - MacBook Air Desk View Camera: idle
 Mic: ON
-  - MacBook Air Microphone: idle
-  - ZOOM UAC-232: IN USE
+  - MacBook Air Microphone: IN USE
+  Apps using mic:
+    - com.apple.QuickTimePlayerX (pid 23871)
 ```
 
 #### 終了コード
@@ -95,6 +96,27 @@ miccam-check watch \
 | `--on-camera-deactivate` | カメラ ON → OFF |
 
 コマンドは `/bin/sh -c` 経由で実行される。まとめ系と個別系は併用でき、該当するものがすべて発火する。
+
+`--ignore-mic-app` は watch モードでも指定でき、コールバックの発火判定に反映される。
+
+## 特定アプリのマイク使用を無視する
+
+常駐録音アプリなどがマイクを掴んでいると、マイクは常に使用中と判定される。`--ignore-mic-app` に bundle ID を渡すと、そのアプリの使用を判定から除外できる。
+
+```bash
+miccam-check --ignore-mic-app screenpi.pe
+
+miccam-check watch \
+    --ignore-mic-app screenpi.pe \
+    --on-activate "./samples/switchbot.sh on" \
+    --on-deactivate "./samples/switchbot.sh off"
+```
+
+繰り返し指定でき、ワンショットモードと watch モードの両方で有効。bundle ID は `--verbose` の `Apps using mic:` に表示されるものをそのまま使う。
+
+このオプションはマイクのみが対象。カメラには使用中のアプリを特定する公開 API が存在しないため対応していない。
+
+macOS 14.2 以降が必要で、それ以前のバージョンでは警告を出したうえで通常の判定にフォールバックする。判定に迷いが生じた場合は常に「使用中」の側に倒すため、指定したアプリの使用が意図せず見逃されることはあっても、会議中に使用中でないと誤判定されることはない。
 
 ## SwitchBot 連携の例
 

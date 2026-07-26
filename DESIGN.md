@@ -23,6 +23,7 @@ macOS はカメラやマイクが使用中のとき、メニューバーにイ�
 ## スコープ外
 
 - **画面共有の検出**: macOS が信頼性の高い検出 API を提供していないため対象外
+- **カメラを使用中のアプリの特定**: CoreMediaIO に相当する公開 API がなく、ログ解析や private framework に頼ることになるため対象外
 - GUI アプリケーション
 
 ## 使い方
@@ -115,6 +116,14 @@ AudioObjectAddPropertyListenerBlock(...)
 - 内蔵マイク、USB マイク、Bluetooth マイクを含む全入力デバイスを検出
 - `DeviceIsRunningSomewhere` は入力・出力を区別しないため、入力ストリームを持つデバイスのみにフィルタリングする必要がある
 
+#### マイクを使用中のプロセス: Core Audio Process API
+
+macOS 14.2 で追加された `kAudioHardwarePropertyProcessObjectList` を使うと、オーディオを扱っているプロセスを列挙できる。各プロセスからは `kAudioProcessPropertyPID`、`kAudioProcessPropertyBundleID`、`kAudioProcessPropertyIsRunningInput` が取得でき、これによって「どのアプリがマイクを使っているか」が分かる。
+
+`--ignore-mic-app` はこの API を使って実装している。デバイス単位の判定を置き換えるのではなく、無視リストが指定されたときだけ判定を補正する形にしてある。オプション未指定時の振る舞いと OS バージョン要件を変えないためである。
+
+カメラ側には対応する公開 API が存在しない。
+
 ### アーキテクチャ（watch モード）
 
 ```
@@ -154,11 +163,17 @@ miccam-check/
 ├── DESIGN.md
 ├── Package.swift
 ├── Sources/
+│   ├── MiccamCheckCore/
+│   │   └── MicUsage.swift        # マイク使用中判定の純粋関数
 │   └── miccam-check/
 │       ├── main.swift            # エントリポイント、CLI 引数処理
 │       ├── CameraDetector.swift  # CoreMediaIO によるカメラ検出 + リスナー
 │       ├── MicDetector.swift     # CoreAudio によるマイク検出 + リスナー
+│       ├── AudioProcessInspector.swift  # Core Audio Process API によるプロセス列挙 + リスナー
 │       └── StateManager.swift    # 状態管理 + コールバック実行
+├── Tests/
+│   └── MiccamCheckCoreTests/
+│       └── MicUsageTests.swift
 ├── Makefile
 └── README.md
 ```
