@@ -4,9 +4,21 @@ import MiccamCheckCore
 
 /// Core Audio Process API (macOS 14.2+) でマイク入力中のプロセスを列挙する。
 final class AudioProcessInspector {
+    var onStateChange: (() -> Void)?
+
+    private var listenedProcesses: Set<AudioObjectID> = []
+    private var systemListenerRegistered = false
+
     /// Process API がこの環境で利用できるか。
     var isAvailable: Bool {
         getProcessObjectIDs() != nil
+    }
+
+    func startListening() {
+        registerSystemListener()
+        for processID in getProcessObjectIDs() ?? [] {
+            registerProcessListener(processID)
+        }
     }
 
     /// マイク入力中のプロセス一覧。API が利用できない場合は nil。
@@ -117,5 +129,57 @@ final class AudioProcessInspector {
 
         let bundleID = cfBundleID.takeUnretainedValue() as String
         return bundleID.isEmpty ? nil : bundleID
+    }
+
+    // MARK: - Listeners
+
+    private func registerProcessListener(_ processID: AudioObjectID) {
+        guard !listenedProcesses.contains(processID) else { return }
+        listenedProcesses.insert(processID)
+
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyIsRunningInput,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+
+        let status = AudioObjectAddPropertyListenerBlock(
+            processID,
+            &address,
+            DispatchQueue.main
+        ) { [weak self] _, _ in
+            self?.onStateChange?()
+        }
+
+        if status != noErr {
+            fputs("Warning: Failed to register mic process listener for \(processID)\n", stderr)
+        }
+    }
+
+    private func registerSystemListener() {
+        guard !systemListenerRegistered else { return }
+        systemListenerRegistered = true
+
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+
+        let status = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            DispatchQueue.main
+        ) { [weak self] _, _ in
+            guard let self else { return }
+            for processID in self.getProcessObjectIDs() ?? [] {
+                self.registerProcessListener(processID)
+            }
+            self.onStateChange?()
+        }
+
+        if status != noErr {
+            fputs("Warning: Failed to register mic process list listener\n", stderr)
+        }
     }
 }

@@ -50,6 +50,12 @@ final class MicDetector {
         for id in deviceIDs {
             registerDeviceListener(id)
         }
+
+        guard !ignoredBundleIDs.isEmpty, let processInspector else { return }
+        processInspector.onStateChange = { [weak self] in
+            self?.onStateChange?()
+        }
+        processInspector.startListening()
     }
 
     // MARK: - CoreAudio Helpers
