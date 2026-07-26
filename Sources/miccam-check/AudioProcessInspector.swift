@@ -50,6 +50,11 @@ final class AudioProcessInspector {
         // 観測結果をここでも記録しておく。プロセスリストリスナーはこの記録との差分で
         // 通知の要否を決めるため、判定のたびに最新化しておかないと、デバイスリスナー経由で
         // 検知した変化が記録に反映されず、その後の変化を差分なしと誤判定して取りこぼす。
+        //
+        // この記録は「最後に判定として確定した集合」を意味する。したがって呼び出し側は、
+        // 戻り値を必ず判定に使うこと。表示など判定以外の目的でこのメソッドを呼ぶと、
+        // その時点の観測が確定済みとして記録され、以後の変化が握り潰される。
+        // (ワンショットの --verbose 表示はリスナーを持たないため影響しない)
         lastInputProcessKeys = keys
         return processes
     }
@@ -192,6 +197,17 @@ final class AudioProcessInspector {
         }
     }
 
+    /// 個々のプロセスの入力開始・終了を検知するリスナーを登録する。
+    ///
+    /// 注意: macOS 26.5.2 での実測では、このリスナーは一度も発火しなかった。登録自体は
+    /// noErr で通るが通知が届かない (IsRunningOutput / IsRunning / ワイルドカードスコープでも同じ)。
+    /// 「無視対象アプリが掴んだまま別のアプリが入力を開始する」遷移が実際に検知できているのは、
+    /// デバイスの IsRunningSomewhere が値の変わらないまま再通知を送ってくるおかげで、
+    /// MicDetector 側のデバイスリスナーが拾っているためである。
+    ///
+    /// それでもこのリスナーを残しているのは、その再通知が文書化されていない挙動で、
+    /// いつ変わってもおかしくないからである。14.2〜15.x で発火するかは未検証で、
+    /// deployment target は 14.0 のまま。上のライフサイクル管理はこの保険を有界に保つためにある。
     private func registerProcessListener(_ processID: AudioObjectID, pid: pid_t) {
         guard processListeners[processID] == nil else { return }
 
