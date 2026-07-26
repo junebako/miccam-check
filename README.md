@@ -108,11 +108,37 @@ miccam-check --ignore-mic-app screenpi.pe
 
 miccam-check watch \
     --ignore-mic-app screenpi.pe \
+    --ignore-mic-app com.apple.replayd \
     --on-activate "./samples/switchbot.sh on" \
     --on-deactivate "./samples/switchbot.sh off"
 ```
 
 繰り返し指定でき、ワンショットモードと watch モードの両方で有効。bundle ID は `--verbose` の `Apps using mic:` に表示されるものをそのまま使う。
+
+### 画面収録を伴うアプリは 2 つ指定する必要がある
+
+画面と音声を同時に記録するアプリは、自身のプロセスとは別に macOS の画面収録デーモン `com.apple.replayd` 経由でもマイクを掴む。アプリ本体の bundle ID だけを指定しても、replayd が残るため使用中と判定され続ける。
+
+```
+$ miccam-check --verbose --ignore-mic-app screenpi.pe
+Mic: ON
+  - ZOOM UAC-232: IN USE
+  Apps using mic:
+    - screenpi.pe (pid 642) [ignored]
+    - com.apple.replayd (pid 493)
+```
+
+この場合は `--ignore-mic-app com.apple.replayd` も併せて指定する。
+
+ただし replayd は特定のアプリ専用ではないため、macOS 標準の画面収録でマイクを録っている間も判定から外れることになる。ビデオ会議アプリは自身のプロセスでマイクを掴むので、会議の検出には影響しない。
+
+どのアプリが掴んでいるかは `--verbose` で確認できるほか、watch モードでも状態が変化したタイミングでログに出る。
+
+```
+[2026-07-26T08:42:40Z] camera: off→off, mic: off→ON
+  mic active: ZOOM UAC-232
+  mic apps: screenpi.pe [ignored], com.apple.replayd
+```
 
 このオプションはマイクのみが対象。カメラには使用中のアプリを特定する公開 API が存在しないため対応していない。
 
