@@ -6,7 +6,21 @@ import MiccamCheckCore
 final class AudioProcessInspector {
     var onStateChange: (() -> Void)?
 
-    private var listenedProcesses: Set<AudioObjectID> = []
+    /// 登録済みの per-process リスナー。解除には登録時と同じ block が必要なので保持する。
+    private struct ProcessListener {
+        let pid: pid_t
+        let block: AudioObjectPropertyListenerBlock
+    }
+
+    /// マイク入力中のプロセスの同一性。
+    /// AudioObjectID は使い回されるため、PID と組にして区別する。
+    private struct InputProcessKey: Hashable {
+        let processID: AudioObjectID
+        let pid: pid_t
+    }
+
+    private var processListeners: [AudioObjectID: ProcessListener] = [:]
+    private var lastInputProcessKeys: Set<InputProcessKey> = []
     private var systemListenerRegistered = false
 
     /// Process API がこの環境で利用できるか。
@@ -16,18 +30,28 @@ final class AudioProcessInspector {
 
     func startListening() {
         registerSystemListener()
-        for processID in getProcessObjectIDs() ?? [] {
-            registerProcessListener(processID)
-        }
+        let processIDs = getProcessObjectIDs() ?? []
+        syncProcessListeners(processIDs)
+        lastInputProcessKeys = inputProcessKeys(processIDs)
     }
 
     /// マイク入力中のプロセス一覧。API が利用できない場合は nil。
     func inputProcesses() -> [AudioProcess]? {
         guard let processIDs = getProcessObjectIDs() else { return nil }
-        return processIDs.compactMap { processID in
-            guard isRunningInput(processID) else { return nil }
-            return AudioProcess(pid: getPID(processID), bundleID: getBundleID(processID))
+
+        var keys: Set<InputProcessKey> = []
+        var processes: [AudioProcess] = []
+        for processID in processIDs where isRunningInput(processID) {
+            let pid = getPID(processID)
+            keys.insert(InputProcessKey(processID: processID, pid: pid))
+            processes.append(AudioProcess(pid: pid, bundleID: getBundleID(processID)))
         }
+
+        // 観測結果をここでも記録しておく。プロセスリストリスナーはこの記録との差分で
+        // 通知の要否を決めるため、判定のたびに最新化しておかないと、デバイスリスナー経由で
+        // 検知した変化が記録に反映されず、その後の変化を差分なしと誤判定して取りこぼす。
+        lastInputProcessKeys = keys
+        return processes
     }
 
     // MARK: - CoreAudio Helpers
@@ -49,8 +73,8 @@ final class AudioProcessInspector {
         guard status == noErr else { return nil }
         guard dataSize > 0 else { return [] }
 
-        let count = Int(dataSize) / MemoryLayout<AudioObjectID>.size
-        var processIDs = [AudioObjectID](repeating: 0, count: count)
+        let capacity = Int(dataSize) / MemoryLayout<AudioObjectID>.size
+        var processIDs = [AudioObjectID](repeating: 0, count: capacity)
 
         let status2 = AudioObjectGetPropertyData(
             AudioObjectID(kAudioObjectSystemObject),
@@ -61,7 +85,10 @@ final class AudioProcessInspector {
         )
         guard status2 == noErr else { return nil }
 
-        return processIDs
+        // 2 回の呼び出しの間にプロセスが消えると実際に書き込まれた件数は capacity より少なくなる。
+        // 余った領域は 0 (kAudioObjectUnknown) のままなので、返された dataSize で切り詰める。
+        let returnedCount = min(Int(dataSize) / MemoryLayout<AudioObjectID>.size, capacity)
+        return Array(processIDs.prefix(returnedCount))
     }
 
     private func isRunningInput(_ processID: AudioObjectID) -> Bool {
@@ -133,11 +160,40 @@ final class AudioProcessInspector {
         return bundleID.isEmpty ? nil : bundleID
     }
 
+    /// マイク入力中のプロセス集合。
+    private func inputProcessKeys(_ processIDs: [AudioObjectID]) -> Set<InputProcessKey> {
+        var keys: Set<InputProcessKey> = []
+        for processID in processIDs where isRunningInput(processID) {
+            keys.insert(InputProcessKey(processID: processID, pid: getPID(processID)))
+        }
+        return keys
+    }
+
     // MARK: - Listeners
 
-    private func registerProcessListener(_ processID: AudioObjectID) {
-        guard !listenedProcesses.contains(processID) else { return }
-        listenedProcesses.insert(processID)
+    /// 現在のプロセス一覧に合わせて per-process リスナーを登録・解除する。
+    ///
+    /// AudioObjectID はプロセスの生存期間内でのみ有効で、実機では 30〜40 個の ID が
+    /// 狭い範囲に密集するため再利用は日常的に起きる。ID だけを見て「登録済み」と判断すると、
+    /// 消えたプロセスの ID を引き継いだ新しいプロセスにリスナーが張られず、
+    /// 以降の IsRunningInput の変化を取りこぼす。そのため PID を添えて同一性を判断し、
+    /// 消えた ID・PID が変わった ID は明示的に解除してから登録し直す。
+    private func syncProcessListeners(_ currentProcessIDs: [AudioObjectID]) {
+        var currentPIDs: [AudioObjectID: pid_t] = [:]
+        for processID in currentProcessIDs {
+            currentPIDs[processID] = getPID(processID)
+        }
+
+        for (processID, listener) in processListeners where currentPIDs[processID] != listener.pid {
+            removeProcessListener(processID, listener)
+        }
+        for (processID, pid) in currentPIDs {
+            registerProcessListener(processID, pid: pid)
+        }
+    }
+
+    private func registerProcessListener(_ processID: AudioObjectID, pid: pid_t) {
+        guard processListeners[processID] == nil else { return }
 
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioProcessPropertyIsRunningInput,
@@ -145,17 +201,48 @@ final class AudioProcessInspector {
             mElement: kAudioObjectPropertyElementMain
         )
 
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self else { return }
+            self.lastInputProcessKeys = self.inputProcessKeys(self.getProcessObjectIDs() ?? [])
+            self.onStateChange?()
+        }
+
         let status = AudioObjectAddPropertyListenerBlock(
             processID,
             &address,
-            DispatchQueue.main
-        ) { [weak self] _, _ in
-            self?.onStateChange?()
+            DispatchQueue.main,
+            block
+        )
+        guard status == noErr else {
+            // プロセス一覧を取得してから登録するまでの間に対象が消えると失敗するが、
+            // これはチャーン時に普通に起こる。長期稼働で stderr を埋めないよう、
+            // 対象がまだ生きている場合だけ警告する。
+            if getPID(processID) == pid {
+                fputs("Warning: Failed to register mic process listener for \(processID)\n", stderr)
+            }
+            return
         }
 
-        if status != noErr {
-            fputs("Warning: Failed to register mic process listener for \(processID)\n", stderr)
-        }
+        processListeners[processID] = ProcessListener(pid: pid, block: block)
+    }
+
+    private func removeProcessListener(_ processID: AudioObjectID, _ listener: ProcessListener) {
+        processListeners.removeValue(forKey: processID)
+
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyIsRunningInput,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+
+        // 解除できるのはプロセス消滅を検知したあとなので、対象オブジェクトが既に破棄されていて
+        // エラーが返るのが通常。長期稼働で stderr を埋めても意味がないため status は見ない。
+        _ = AudioObjectRemovePropertyListenerBlock(
+            processID,
+            &address,
+            DispatchQueue.main,
+            listener.block
+        )
     }
 
     private func registerSystemListener() {
@@ -175,16 +262,19 @@ final class AudioProcessInspector {
         ) { [weak self] _, _ in
             guard let self else { return }
             let currentProcessIDs = self.getProcessObjectIDs() ?? []
-            // AudioObjectID は同一プロセスの生存期間内でのみ有効で、時間が経つと再利用されうる。
-            // listenedProcesses に残ったままだと、破棄されたプロセスの ID を引き継いだ
-            // 新しいプロセスが「登録済み」と誤認されてリスナー登録をスキップしてしまう
-            // (このプロセスでの後続の IsRunningInput 変化を見逃す = off→ON の検出漏れ)。
-            // そのため現在生存している ID 集合との積を取り、消えた ID を追跡対象から外す。
-            // (per-process リスナーの明示的な解除は行わない方針は変えていない)
-            self.listenedProcesses.formIntersection(currentProcessIDs)
-            for processID in currentProcessIDs {
-                self.registerProcessListener(processID)
-            }
+            self.syncProcessListeners(currentProcessIDs)
+
+            // プロセス一覧には出力専用のクライアント (通知音、音を鳴らし始めたブラウザタブなど) も
+            // 現れる。StateManager のデバウンスは cancel-and-reschedule 方式なので、無関係な出入りで
+            // 毎回通知すると 5 秒以内の変化が続く限りコールバックが延期され続け、
+            // ライトの点灯が遅れる。そこでマイク入力中のプロセス集合が実際に変化したときだけ通知する。
+            // 判定は (デバイスが running か) × (無視リスト外の入力プロセスがあるか) で決まり、
+            // 前者はデバイスリスナーが拾う。後者はこの集合そのものなので、集合が変わっていなければ
+            // 判定も変わらない。記録は inputProcesses() でも更新しているため、
+            // デバイスリスナー経由で検知した変化との間でズレは生じない。
+            let currentKeys = self.inputProcessKeys(currentProcessIDs)
+            guard currentKeys != self.lastInputProcessKeys else { return }
+            self.lastInputProcessKeys = currentKeys
             self.onStateChange?()
         }
 
