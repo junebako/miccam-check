@@ -110,6 +110,7 @@ while i < remainingArgs.count {
 
 let cameraDetector = CameraDetector()
 let micDetector = MicDetector()
+let processInspector = AudioProcessInspector()
 
 if isWatchMode {
     let stateManager = StateManager(
@@ -144,6 +145,12 @@ if isWatchMode {
         print("Mic: \(micRunning ? "ON" : "off")")
         for device in micDevices {
             print("  - \(device.name): \(device.isRunning ? "IN USE" : "idle")")
+        }
+        if let processes = processInspector.inputProcesses(), !processes.isEmpty {
+            print("  Apps using mic:")
+            for process in processes {
+                print("    - \(process.bundleID ?? "(unknown)") (pid \(process.pid))")
+            }
         }
     } else {
         let json = "{\"camera\":\(cameraRunning),\"mic\":\(micRunning)}"
