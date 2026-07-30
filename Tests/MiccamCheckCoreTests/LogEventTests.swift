@@ -1,0 +1,172 @@
+import XCTest
+
+@testable import MiccamCheckCore
+
+final class LogEventTests: XCTestCase {
+    private let ts = "2026-07-31T07:23:21+09:00"
+
+    /// エンコード結果を辞書としてパースする。
+    private func parse(_ line: String) throws -> [String: Any] {
+        let data = Data(line.utf8)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "LogEventTests", code: 1)
+        }
+        return object
+    }
+
+    // MARK: - キー順
+
+    func testTimestampAndEventComeFirst() throws {
+        let event = WatchStartEvent(ts: ts, camera: false, mic: false, ignoredBundleIDs: [])
+        let line = try LogEventEncoder.line(event)
+
+        XCTAssertTrue(
+            line.hasPrefix("{\"ts\":\"\(ts)\",\"event\":\"watch_start\","),
+            "ts と event がこの順で先頭に来ること: \(line)")
+    }
+
+    // MARK: - watch_start
+
+    func testWatchStartSortsIgnoredBundleIDs() throws {
+        let event = WatchStartEvent(
+            ts: ts, camera: false, mic: true,
+            ignoredBundleIDs: ["screenpi.pe", "com.apple.replayd"])
+        let object = try parse(try LogEventEncoder.line(event))
+
+        XCTAssertEqual(
+            object["ignored_bundle_ids"] as? [String], ["com.apple.replayd", "screenpi.pe"],
+            "Set の順序に依存せずソートされること")
+        XCTAssertEqual(object["camera"] as? Bool, false)
+        XCTAssertEqual(object["mic"] as? Bool, true)
+    }
+
+    func testWatchStartWithoutIgnoreListEmitsEmptyArray() throws {
+        let event = WatchStartEvent(ts: ts, camera: false, mic: false, ignoredBundleIDs: [])
+        let object = try parse(try LogEventEncoder.line(event))
+
+        XCTAssertEqual(object["ignored_bundle_ids"] as? [String], [])
+    }
+
+    // MARK: - state_change
+
+    func testStateChangeIncludesApps() throws {
+        let event = StateChangeEvent(
+            ts: ts,
+            camera: DeviceChange(from: false, to: true, devices: ["Logitech StreamCam"]),
+            mic: MicChange(
+                from: false, to: true, devices: ["ZOOM UAC-232"],
+                apps: [
+                    LogApp(bundleID: "com.apple.replayd", pid: 493, ignored: true),
+                    LogApp(bundleID: "com.example.conference", pid: 512, ignored: false),
+                ]))
+        let object = try parse(try LogEventEncoder.line(event))
+
+        XCTAssertEqual(object["event"] as? String, "state_change")
+
+        let mic = object["mic"] as? [String: Any]
+        XCTAssertEqual(mic?["from"] as? Bool, false)
+        XCTAssertEqual(mic?["to"] as? Bool, true)
+        XCTAssertEqual(mic?["devices"] as? [String], ["ZOOM UAC-232"])
+
+        let apps = mic?["apps"] as? [[String: Any]]
+        XCTAssertEqual(apps?.count, 2)
+        XCTAssertEqual(apps?[0]["bundle_id"] as? String, "com.apple.replayd")
+        XCTAssertEqual(apps?[0]["pid"] as? Int, 493)
+        XCTAssertEqual(apps?[0]["ignored"] as? Bool, true)
+        XCTAssertEqual(apps?[1]["ignored"] as? Bool, false)
+    }
+
+    func testStateChangeWithoutProcessInfoEmitsNullApps() throws {
+        let event = StateChangeEvent(
+            ts: ts,
+            camera: DeviceChange(from: false, to: false, devices: []),
+            mic: MicChange(from: false, to: true, devices: ["ZOOM UAC-232"], apps: nil))
+        let object = try parse(try LogEventEncoder.line(event))
+
+        let mic = object["mic"] as? [String: Any]
+        XCTAssertTrue(
+            mic?["apps"] is NSNull,
+            "調べていない場合は null。空配列 (調べて 0 件) と区別する")
+    }
+
+    func testStateChangeOffHasEmptyDeviceList() throws {
+        let event = StateChangeEvent(
+            ts: ts,
+            camera: DeviceChange(from: true, to: false, devices: []),
+            mic: MicChange(from: true, to: false, devices: [], apps: []))
+        let object = try parse(try LogEventEncoder.line(event))
+
+        let camera = object["camera"] as? [String: Any]
+        XCTAssertEqual(camera?["devices"] as? [String], [])
+
+        let mic = object["mic"] as? [String: Any]
+        XCTAssertEqual((mic?["apps"] as? [[String: Any]])?.count, 0)
+    }
+
+    func testAppWithoutBundleIDEmitsNull() throws {
+        let event = StateChangeEvent(
+            ts: ts,
+            camera: DeviceChange(from: false, to: false, devices: []),
+            mic: MicChange(
+                from: false, to: true, devices: ["ZOOM UAC-232"],
+                apps: [LogApp(bundleID: nil, pid: 42, ignored: false)]))
+        let object = try parse(try LogEventEncoder.line(event))
+
+        let apps = (object["mic"] as? [String: Any])?["apps"] as? [[String: Any]]
+        XCTAssertTrue(apps?[0]["bundle_id"] is NSNull, "取得できない bundle ID は null")
+    }
+
+    // MARK: - callback
+
+    func testCallbackOmitsErrorWhenExecuted() throws {
+        let event = CallbackEvent(
+            ts: ts, trigger: .onActivate, command: "./switchbot.sh on",
+            status: 0, output: "SwitchBot: on", error: nil)
+        let object = try parse(try LogEventEncoder.line(event))
+
+        XCTAssertEqual(object["trigger"] as? String, "on_activate")
+        XCTAssertEqual(object["command"] as? String, "./switchbot.sh on")
+        XCTAssertEqual(object["status"] as? Int, 0)
+        XCTAssertEqual(object["output"] as? String, "SwitchBot: on")
+        XCTAssertNil(object["error"], "成功時は error キーごと出さない")
+    }
+
+    func testCallbackEmitsNullStatusWhenLaunchFails() throws {
+        let event = CallbackEvent(
+            ts: ts, trigger: .onMicDeactivate, command: "./missing.sh",
+            status: nil, output: "", error: "No such file or directory")
+        let object = try parse(try LogEventEncoder.line(event))
+
+        XCTAssertEqual(object["trigger"] as? String, "on_mic_deactivate")
+        XCTAssertTrue(object["status"] is NSNull, "起動できなかった場合は status を null にする")
+        XCTAssertEqual(object["error"] as? String, "No such file or directory")
+    }
+
+    func testCallbackTriggerRawValues() {
+        XCTAssertEqual(CallbackTrigger.onActivate.rawValue, "on_activate")
+        XCTAssertEqual(CallbackTrigger.onDeactivate.rawValue, "on_deactivate")
+        XCTAssertEqual(CallbackTrigger.onMicActivate.rawValue, "on_mic_activate")
+        XCTAssertEqual(CallbackTrigger.onMicDeactivate.rawValue, "on_mic_deactivate")
+        XCTAssertEqual(CallbackTrigger.onCameraActivate.rawValue, "on_camera_activate")
+        XCTAssertEqual(CallbackTrigger.onCameraDeactivate.rawValue, "on_camera_deactivate")
+    }
+
+    // MARK: - warning
+
+    func testWarning() throws {
+        let event = WarningEvent(ts: ts, message: "Failed to register mic system listener")
+        let object = try parse(try LogEventEncoder.line(event))
+
+        XCTAssertEqual(object["event"] as? String, "warning")
+        XCTAssertEqual(object["message"] as? String, "Failed to register mic system listener")
+    }
+
+    // MARK: - 出力形式
+
+    func testLineHasNoNewline() throws {
+        let event = WarningEvent(ts: ts, message: "boom")
+        let line = try LogEventEncoder.line(event)
+
+        XCTAssertFalse(line.contains("\n"), "改行の付与は呼び出し側の責務")
+    }
+}
