@@ -20,14 +20,6 @@ final class StateManager {
     private var debounceWorkItem: DispatchWorkItem?
     private let debounceInterval: TimeInterval = 5.0
 
-    /// ログのタイムスタンプ用。ログを読むのは手元の人間なので UTC ではなくローカル時刻で出す。
-    /// オフセット付きの ISO 8601 なので、どのタイムゾーンで記録されたかは残る。
-    private static let timestampFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.timeZone = .current
-        return formatter
-    }()
-
     init(cameraDetector: CameraDetector, micDetector: MicDetector, callbacks: WatchCallbacks) {
         self.cameraDetector = cameraDetector
         self.micDetector = micDetector
@@ -69,29 +61,29 @@ final class StateManager {
         // 変化がなければ何もしない
         guard newCameraState != lastCameraState || newMicState != lastMicState else { return }
 
-        let timestamp = Self.timestampFormatter.string(from: Date())
-        fputs("[\(timestamp)] camera: \(lastCameraState ? "ON" : "off")→\(newCameraState ? "ON" : "off"), mic: \(lastMicState ? "ON" : "off")→\(newMicState ? "ON" : "off")\n", stderr)
+        // デバイス名は状態が OFF のときも空配列として出す。行ごと消えると、
+        // 「使っていない」のか「取れなかった」のかがログから区別できない。
+        let activeCameras = cameraDetector.getDevices().filter { $0.isRunning }.map { $0.name }
+        let activeMics = micDetector.getDevices().filter { $0.isRunning }.map { $0.name }
 
-        // アクティブなデバイスを詳細ログに出力
-        if newMicState {
-            let activeMics = micDetector.getDevices().filter { $0.isRunning }.map { $0.name }
-            fputs("  mic active: \(activeMics.joined(separator: ", "))\n", stderr)
-
-            // 判定に使ったプロセス情報がある場合のみ出す。無視リストが未指定なら
-            // Process API を参照していないため nil になり、この行は出ない。
-            if let processes = micStatus.inputProcesses, !processes.isEmpty {
-                let apps = processes.map { process -> String in
-                    let name = process.bundleID ?? "(unknown)"
-                    let mark = process.isIgnored(by: micDetector.ignoredBundleIDs) ? " [ignored]" : ""
-                    return "\(name)\(mark)"
-                }
-                fputs("  mic apps: \(apps.joined(separator: ", "))\n", stderr)
+        // 判定に使ったプロセス情報。無視リストが未指定なら Process API を参照して
+        // いないため nil のままにして、null として出す。
+        let apps = micStatus.inputProcesses.map { processes in
+            processes.map { process in
+                LogApp(
+                    bundleID: process.bundleID,
+                    pid: Int(process.pid),
+                    ignored: process.isIgnored(by: micDetector.ignoredBundleIDs)
+                )
             }
         }
-        if newCameraState {
-            let activeCams = cameraDetector.getDevices().filter { $0.isRunning }.map { $0.name }
-            fputs("  camera active: \(activeCams.joined(separator: ", "))\n", stderr)
-        }
+
+        EventLogger.shared.stateChange(
+            camera: DeviceChange(
+                from: lastCameraState, to: newCameraState, devices: activeCameras),
+            mic: MicChange(
+                from: lastMicState, to: newMicState, devices: activeMics, apps: apps)
+        )
 
         // Per-device callbacks
         if newCameraState != lastCameraState {
