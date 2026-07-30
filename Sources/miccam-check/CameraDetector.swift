@@ -146,7 +146,7 @@ final class CameraDetector {
         }
 
         if status != kCMIOHardwareNoError {
-            fputs("Warning: Failed to register camera listener for device \(deviceID)\n", stderr)
+            EventLogger.shared.warning("Failed to register camera listener for device \(deviceID)")
         }
     }
 
@@ -174,7 +174,7 @@ final class CameraDetector {
         }
 
         if status != kCMIOHardwareNoError {
-            fputs("Warning: Failed to register camera system listener\n", stderr)
+            EventLogger.shared.warning("Failed to register camera system listener")
         }
     }
 }

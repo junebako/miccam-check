@@ -210,7 +210,7 @@ final class MicDetector {
         }
 
         if status != noErr {
-            fputs("Warning: Failed to register mic listener for device \(deviceID)\n", stderr)
+            EventLogger.shared.warning("Failed to register mic listener for device \(deviceID)")
         }
     }
 
@@ -238,7 +238,7 @@ final class MicDetector {
         }
 
         if status != noErr {
-            fputs("Warning: Failed to register mic system listener\n", stderr)
+            EventLogger.shared.warning("Failed to register mic system listener")
         }
     }
 }

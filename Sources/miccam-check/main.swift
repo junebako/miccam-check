@@ -125,6 +125,9 @@ while i < remainingArgs.count {
 
 // MARK: - Execution
 
+// 形式は検出器を生成する前に決める。以降の警告はすべてこの形式で出る。
+EventLogger.shared.configure(format: isWatchMode ? .jsonl : .text)
+
 let cameraDetector = CameraDetector()
 let processInspector = AudioProcessInspector()
 let micDetector = MicDetector(
@@ -133,9 +136,8 @@ let micDetector = MicDetector(
 )
 
 if !ignoredMicApps.isEmpty && !processInspector.isAvailable {
-    fputs(
-        "Warning: Core Audio Process API is unavailable; --ignore-mic-app has no effect\n",
-        stderr)
+    EventLogger.shared.warning(
+        "Core Audio Process API is unavailable; --ignore-mic-app has no effect")
 }
 
 if isWatchMode {
@@ -147,9 +149,11 @@ if isWatchMode {
     stateManager.start()
 
     // Print initial state
-    let camState = cameraDetector.isAnyRunning
-    let micState = micDetector.isAnyRunning
-    fputs("Watching... (camera: \(camState ? "ON" : "off"), mic: \(micState ? "ON" : "off"))\n", stderr)
+    EventLogger.shared.watchStart(
+        camera: cameraDetector.isAnyRunning,
+        mic: micDetector.isAnyRunning,
+        ignoredBundleIDs: ignoredMicApps
+    )
 
     // Keep running via RunLoop
     withExtendedLifetime(stateManager) {

@@ -234,7 +234,7 @@ final class AudioProcessInspector {
             // これはチャーン時に普通に起こる。長期稼働で stderr を埋めないよう、
             // 対象がまだ生きている場合だけ警告する。
             if getPID(processID) == pid {
-                fputs("Warning: Failed to register mic process listener for \(processID)\n", stderr)
+                EventLogger.shared.warning("Failed to register mic process listener for \(processID)")
             }
             return
         }
@@ -295,7 +295,7 @@ final class AudioProcessInspector {
         }
 
         if status != noErr {
-            fputs("Warning: Failed to register mic process list listener\n", stderr)
+            EventLogger.shared.warning("Failed to register mic process list listener")
         }
     }
 }
