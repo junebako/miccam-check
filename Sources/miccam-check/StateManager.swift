@@ -20,6 +20,14 @@ final class StateManager {
     private var debounceWorkItem: DispatchWorkItem?
     private let debounceInterval: TimeInterval = 5.0
 
+    /// ログのタイムスタンプ用。ログを読むのは手元の人間なので UTC ではなくローカル時刻で出す。
+    /// オフセット付きの ISO 8601 なので、どのタイムゾーンで記録されたかは残る。
+    private static let timestampFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = .current
+        return formatter
+    }()
+
     init(cameraDetector: CameraDetector, micDetector: MicDetector, callbacks: WatchCallbacks) {
         self.cameraDetector = cameraDetector
         self.micDetector = micDetector
@@ -61,7 +69,7 @@ final class StateManager {
         // 変化がなければ何もしない
         guard newCameraState != lastCameraState || newMicState != lastMicState else { return }
 
-        let timestamp = ISO8601DateFormatter().string(from: Date())
+        let timestamp = Self.timestampFormatter.string(from: Date())
         fputs("[\(timestamp)] camera: \(lastCameraState ? "ON" : "off")→\(newCameraState ? "ON" : "off"), mic: \(lastMicState ? "ON" : "off")→\(newMicState ? "ON" : "off")\n", stderr)
 
         // アクティブなデバイスを詳細ログに出力

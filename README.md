@@ -135,7 +135,7 @@ Mic: ON
 どのアプリが掴んでいるかは `--verbose` で確認できるほか、watch モードでも状態が変化したタイミングでログに出る。
 
 ```
-[2026-07-26T08:42:40Z] camera: off→off, mic: off→ON
+[2026-07-26T17:42:40+09:00] camera: off→off, mic: off→ON
   mic active: ZOOM UAC-232
   mic apps: screenpi.pe [ignored], com.apple.replayd
 ```
