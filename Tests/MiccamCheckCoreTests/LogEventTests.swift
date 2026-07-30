@@ -18,7 +18,7 @@ final class LogEventTests: XCTestCase {
 
     func testTimestampAndEventComeFirst() throws {
         let event = WatchStartEvent(ts: ts, camera: false, mic: false, ignoredBundleIDs: [])
-        let line = try LogEventEncoder.line(event)
+        let line = try event.rendered()
 
         XCTAssertTrue(
             line.hasPrefix("{\"ts\":\"\(ts)\",\"event\":\"watch_start\","),
@@ -31,7 +31,7 @@ final class LogEventTests: XCTestCase {
         let event = WatchStartEvent(
             ts: ts, camera: false, mic: true,
             ignoredBundleIDs: ["screenpi.pe", "com.apple.replayd"])
-        let object = try parse(try LogEventEncoder.line(event))
+        let object = try parse(try event.rendered())
 
         XCTAssertEqual(
             object["ignored_bundle_ids"] as? [String], ["com.apple.replayd", "screenpi.pe"],
@@ -42,12 +42,29 @@ final class LogEventTests: XCTestCase {
 
     func testWatchStartWithoutIgnoreListEmitsEmptyArray() throws {
         let event = WatchStartEvent(ts: ts, camera: false, mic: false, ignoredBundleIDs: [])
-        let object = try parse(try LogEventEncoder.line(event))
+        let object = try parse(try event.rendered())
 
         XCTAssertEqual(object["ignored_bundle_ids"] as? [String], [])
     }
 
     // MARK: - state_change
+
+    func testStateChangeKeyOrderIsStable() throws {
+        let event = StateChangeEvent(
+            ts: ts,
+            camera: DeviceChange(from: false, to: true, devices: ["Logitech StreamCam"]),
+            mic: MicChange(
+                from: false, to: true, devices: ["ZOOM UAC-232"],
+                apps: [LogApp(bundleID: "screenpi.pe", pid: 642, ignored: true)]))
+
+        XCTAssertEqual(
+            try event.rendered(),
+            "{\"ts\":\"\(ts)\",\"event\":\"state_change\","
+                + "\"camera\":{\"from\":false,\"to\":true,\"devices\":[\"Logitech StreamCam\"]},"
+                + "\"mic\":{\"from\":false,\"to\":true,\"devices\":[\"ZOOM UAC-232\"],"
+                + "\"apps\":[{\"bundle_id\":\"screenpi.pe\",\"pid\":642,\"ignored\":true}]}}",
+            "入れ子も含めて全キーが宣言順で並ぶこと")
+    }
 
     func testStateChangeIncludesApps() throws {
         let event = StateChangeEvent(
@@ -59,7 +76,7 @@ final class LogEventTests: XCTestCase {
                     LogApp(bundleID: "com.apple.replayd", pid: 493, ignored: true),
                     LogApp(bundleID: "com.example.conference", pid: 512, ignored: false),
                 ]))
-        let object = try parse(try LogEventEncoder.line(event))
+        let object = try parse(try event.rendered())
 
         XCTAssertEqual(object["event"] as? String, "state_change")
 
@@ -81,7 +98,7 @@ final class LogEventTests: XCTestCase {
             ts: ts,
             camera: DeviceChange(from: false, to: false, devices: []),
             mic: MicChange(from: false, to: true, devices: ["ZOOM UAC-232"], apps: nil))
-        let object = try parse(try LogEventEncoder.line(event))
+        let object = try parse(try event.rendered())
 
         let mic = object["mic"] as? [String: Any]
         XCTAssertTrue(
@@ -94,7 +111,7 @@ final class LogEventTests: XCTestCase {
             ts: ts,
             camera: DeviceChange(from: true, to: false, devices: []),
             mic: MicChange(from: true, to: false, devices: [], apps: []))
-        let object = try parse(try LogEventEncoder.line(event))
+        let object = try parse(try event.rendered())
 
         let camera = object["camera"] as? [String: Any]
         XCTAssertEqual(camera?["devices"] as? [String], [])
@@ -110,7 +127,7 @@ final class LogEventTests: XCTestCase {
             mic: MicChange(
                 from: false, to: true, devices: ["ZOOM UAC-232"],
                 apps: [LogApp(bundleID: nil, pid: 42, ignored: false)]))
-        let object = try parse(try LogEventEncoder.line(event))
+        let object = try parse(try event.rendered())
 
         let apps = (object["mic"] as? [String: Any])?["apps"] as? [[String: Any]]
         XCTAssertTrue(apps?[0]["bundle_id"] is NSNull, "取得できない bundle ID は null")
@@ -122,7 +139,7 @@ final class LogEventTests: XCTestCase {
         let event = CallbackEvent(
             ts: ts, trigger: .onActivate, command: "./switchbot.sh on",
             status: 0, output: "SwitchBot: on", error: nil)
-        let object = try parse(try LogEventEncoder.line(event))
+        let object = try parse(try event.rendered())
 
         XCTAssertEqual(object["trigger"] as? String, "on_activate")
         XCTAssertEqual(object["command"] as? String, "./switchbot.sh on")
@@ -135,7 +152,7 @@ final class LogEventTests: XCTestCase {
         let event = CallbackEvent(
             ts: ts, trigger: .onMicDeactivate, command: "./missing.sh",
             status: nil, output: "", error: "No such file or directory")
-        let object = try parse(try LogEventEncoder.line(event))
+        let object = try parse(try event.rendered())
 
         XCTAssertEqual(object["trigger"] as? String, "on_mic_deactivate")
         XCTAssertTrue(object["status"] is NSNull, "起動できなかった場合は status を null にする")
@@ -155,7 +172,7 @@ final class LogEventTests: XCTestCase {
 
     func testWarning() throws {
         let event = WarningEvent(ts: ts, message: "Failed to register mic system listener")
-        let object = try parse(try LogEventEncoder.line(event))
+        let object = try parse(try event.rendered())
 
         XCTAssertEqual(object["event"] as? String, "warning")
         XCTAssertEqual(object["message"] as? String, "Failed to register mic system listener")
@@ -165,8 +182,29 @@ final class LogEventTests: XCTestCase {
 
     func testLineHasNoNewline() throws {
         let event = WarningEvent(ts: ts, message: "boom")
-        let line = try LogEventEncoder.line(event)
+        let line = try event.rendered()
 
         XCTAssertFalse(line.contains("\n"), "改行の付与は呼び出し側の責務")
+    }
+
+    func testSlashesAreNotEscaped() throws {
+        let event = CallbackEvent(
+            ts: ts, trigger: .onActivate, command: "./samples/switchbot.sh on",
+            status: 0, output: "", error: nil)
+
+        XCTAssertTrue(
+            try event.rendered().contains("\"command\":\"./samples/switchbot.sh on\""),
+            "パスの / をエスケープしないこと")
+    }
+
+    func testSpecialCharactersSurviveRoundTrip() throws {
+        let event = CallbackEvent(
+            ts: ts, trigger: .onActivate, command: "echo",
+            status: 0, output: "line1\nline2 \"quoted\" \\ end", error: nil)
+        let object = try parse(try event.rendered())
+
+        XCTAssertEqual(
+            object["output"] as? String, "line1\nline2 \"quoted\" \\ end",
+            "改行・引用符・バックスラッシュがエスケープされ、パースして元に戻ること")
     }
 }
