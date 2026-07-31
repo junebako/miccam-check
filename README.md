@@ -116,7 +116,9 @@ watch モードの診断出力は JSONL (1 行 1 JSON オブジェクト) で st
 | `callback` | コールバックの実行結果。`status` は終了ステータス、`output` は子プロセスの stdout と stderr |
 | `warning` | リスナー登録の失敗など。動作は継続する |
 
-`mic.apps` は `--ignore-mic-app` を指定したときだけ配列になる。未指定のときは Process API を参照していないため `null` で、「調べて 0 件」ではなく「調べていない」を意味する。
+`mic.apps` が配列になるのは、`--ignore-mic-app` を指定していて、かつ Process API でプロセス一覧を取得できたときだけ。`--ignore-mic-app` を指定していない (Process API を参照しない) ときと、指定していても取得に失敗した環境では `null` になる。どちらも「調べて 0 件」ではなく「分からない」を意味する。
+
+`mic.devices` はデバイス単位の事実をそのまま出す。無視リストで全プロセスが弾かれた場合、`mic.to` が `false` でも `mic.devices` は非空になる (デバイスとしては動いているため)。
 
 人間向けの見た目に戻すには `jq` を使う。
 
@@ -244,6 +246,20 @@ tail -f ~/Library/Logs/miccam-check.jsonl
 ```
 
 ログは JSONL 形式で `~/Library/Logs/miccam-check.jsonl` に出る。以前のバージョンから移行する場合、旧形式のログが入った `miccam-check.log` とは別ファイルにすること。同じファイルに混ざると `jq` が途中で止まる。
+
+すでにインストール済みなら、plist の出力先を書き換えてから読み込み直す。
+
+```bash
+# StandardOutPath / StandardErrorPath を miccam-check.jsonl に変更
+vi ~/Library/LaunchAgents/com.user.miccam-check.plist
+# (シンボリックリンクにしている場合はリンク先の実体を編集する)
+
+# 一度取り外してから登録し直す
+launchctl bootout gui/$(id -u)/com.user.miccam-check
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.user.miccam-check.plist
+```
+
+plist の変更は `launchctl kickstart -k` では反映されない。プロセスを再起動するだけで、登録済みのジョブ定義は読み直されないため。`bootout` してから `bootstrap` し直すこと。
 
 ## 技術的な仕組み
 
