@@ -88,26 +88,26 @@ final class StateManager {
         // Per-device callbacks
         if newCameraState != lastCameraState {
             if newCameraState {
-                executeCommand(callbacks.onCameraActivate)
+                executeCommand(callbacks.onCameraActivate, trigger: .onCameraActivate)
             } else {
-                executeCommand(callbacks.onCameraDeactivate)
+                executeCommand(callbacks.onCameraDeactivate, trigger: .onCameraDeactivate)
             }
         }
 
         if newMicState != lastMicState {
             if newMicState {
-                executeCommand(callbacks.onMicActivate)
+                executeCommand(callbacks.onMicActivate, trigger: .onMicActivate)
             } else {
-                executeCommand(callbacks.onMicDeactivate)
+                executeCommand(callbacks.onMicDeactivate, trigger: .onMicDeactivate)
             }
         }
 
         // Aggregate callbacks
         if newAnyActive != oldAnyActive {
             if newAnyActive {
-                executeCommand(callbacks.onActivate)
+                executeCommand(callbacks.onActivate, trigger: .onActivate)
             } else {
-                executeCommand(callbacks.onDeactivate)
+                executeCommand(callbacks.onDeactivate, trigger: .onDeactivate)
             }
         }
 
@@ -115,21 +115,50 @@ final class StateManager {
         lastMicState = newMicState
     }
 
-    private func executeCommand(_ command: String?) {
+    private func executeCommand(_ command: String?, trigger: CallbackTrigger) {
         guard let command, !command.isEmpty else { return }
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", command]
 
+        // 子プロセスの出力をログに取り込む。捕捉しないと、継承した
+        // ファイルディスクリプタ経由で JSONL の途中に素のテキストが混ざる。
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+
         do {
             try process.run()
+            // waitUntilExit より先に読み切る。出力がパイプのバッファを超えると
+            // 子プロセスが書き込みでブロックし、終了を待ち合って詰まるため。
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            if process.terminationStatus != 0 {
-                fputs("Warning: Command exited with status \(process.terminationStatus): \(command)\n", stderr)
-            }
+
+            EventLogger.shared.callback(
+                trigger: trigger,
+                command: command,
+                status: process.terminationStatus,
+                output: Self.trimmingTrailingNewlines(String(data: data, encoding: .utf8) ?? ""),
+                error: nil
+            )
         } catch {
-            fputs("Error: Failed to execute command: \(command) (\(error))\n", stderr)
+            EventLogger.shared.callback(
+                trigger: trigger,
+                command: command,
+                status: nil,
+                output: "",
+                error: "\(error)"
+            )
         }
+    }
+
+    /// 末尾の改行だけを落とす。1 行出力のコマンドが空行を持つのを避ける。
+    private static func trimmingTrailingNewlines(_ string: String) -> String {
+        var result = string
+        while result.hasSuffix("\n") || result.hasSuffix("\r") {
+            result.removeLast()
+        }
+        return result
     }
 }
