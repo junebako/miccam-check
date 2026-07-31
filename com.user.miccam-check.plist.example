@@ -18,8 +18,8 @@
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>~/Library/Logs/miccam-check.log</string>
+    <string>~/Library/Logs/miccam-check.jsonl</string>
     <key>StandardErrorPath</key>
-    <string>~/Library/Logs/miccam-check.log</string>
+    <string>~/Library/Logs/miccam-check.jsonl</string>
 </dict>
 </plist>

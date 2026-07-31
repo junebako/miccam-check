@@ -99,6 +99,43 @@ miccam-check watch \
 
 `--ignore-mic-app` は watch モードでも指定でき、コールバックの発火判定に反映される。
 
+#### ログ形式
+
+watch モードの診断出力は JSONL (1 行 1 JSON オブジェクト) で stderr に出る。すべてのイベントが `ts` と `event` をこの順で先頭に持つ。
+
+```
+{"ts":"2026-07-31T07:23:20+09:00","event":"watch_start","camera":false,"mic":false,"ignored_bundle_ids":["com.apple.replayd","screenpi.pe"]}
+{"ts":"2026-07-31T07:23:21+09:00","event":"state_change","camera":{"from":false,"to":true,"devices":["Logitech StreamCam"]},"mic":{"from":false,"to":true,"devices":["ZOOM UAC-232"],"apps":[{"bundle_id":"screenpi.pe","pid":642,"ignored":true},{"bundle_id":"com.example.conference","pid":871,"ignored":false}]}}
+{"ts":"2026-07-31T07:23:21+09:00","event":"callback","trigger":"on_activate","command":"./samples/switchbot.sh on","status":0,"output":"SwitchBot: on"}
+```
+
+| `event` | 意味 |
+|---------|------|
+| `watch_start` | watch モードの開始。起動時点の状態と無視リスト |
+| `state_change` | 状態変化。デバウンス通過後に 1 回 |
+| `callback` | コールバックの実行結果。`status` は終了ステータス、`output` は子プロセスの stdout と stderr |
+| `warning` | リスナー登録の失敗など。動作は継続する |
+
+`mic.apps` は `--ignore-mic-app` を指定したときだけ配列になる。未指定のときは Process API を参照していないため `null` で、「調べて 0 件」ではなく「調べていない」を意味する。
+
+人間向けの見た目に戻すには `jq` を使う。
+
+```bash
+tail -f ~/Library/Logs/miccam-check.jsonl | jq -r '
+  select(.event == "state_change")
+  | "\(.ts) camera \(.camera.from)→\(.camera.to), mic \(.mic.from)→\(.mic.to)"
+    + (if .mic.apps then "  [" + ([.mic.apps[] | .bundle_id + (if .ignored then " (ignored)" else "" end)] | join(", ")) + "]" else "" end)
+'
+```
+
+コールバックが失敗した回だけを拾う:
+
+```bash
+jq -c 'select(.event == "callback" and .status != 0)' ~/Library/Logs/miccam-check.jsonl
+```
+
+ワンショットモードの出力は JSONL ではない。`miccam-check` の stdout は従来どおり `{"camera":false,"mic":true}` の 1 行、`--verbose` は人間向けのテキストのまま。
+
 ## 特定アプリのマイク使用を無視する
 
 常駐録音アプリなどがマイクを掴んでいると、マイクは常に使用中と判定される。`--ignore-mic-app` に bundle ID を渡すと、そのアプリの使用を判定から除外できる。
@@ -132,12 +169,14 @@ Mic: ON
 
 ただし replayd は特定のアプリ専用ではないため、macOS 標準の画面収録でマイクを録っている間も判定から外れることになる。ビデオ会議アプリは自身のプロセスでマイクを掴むので、会議の検出には影響しない。
 
-どのアプリが掴んでいるかは `--verbose` で確認できるほか、watch モードでも状態が変化したタイミングでログに出る。
+どのアプリが掴んでいるかは `--verbose` で確認できるほか、watch モードでも状態が変化したタイミングでログに記録される。
+
+```bash
+jq -c 'select(.event == "state_change") | .mic.apps' ~/Library/Logs/miccam-check.jsonl
+```
 
 ```
-[2026-07-26T17:42:40+09:00] camera: off→off, mic: off→ON
-  mic active: ZOOM UAC-232
-  mic apps: screenpi.pe [ignored], com.apple.replayd
+[{"bundle_id":"screenpi.pe","pid":642,"ignored":true},{"bundle_id":"com.apple.replayd","pid":493,"ignored":false}]
 ```
 
 このオプションはマイクのみが対象。カメラには使用中のアプリを特定する公開 API が存在しないため対応していない。
@@ -195,8 +234,10 @@ launchctl load ~/Library/LaunchAgents/com.user.miccam-check.plist
 launchctl unload ~/Library/LaunchAgents/com.user.miccam-check.plist
 
 # ログ確認
-tail -f ~/Library/Logs/miccam-check.log
+tail -f ~/Library/Logs/miccam-check.jsonl
 ```
+
+ログは JSONL 形式で `~/Library/Logs/miccam-check.jsonl` に出る。以前のバージョンから移行する場合、旧形式のログが入った `miccam-check.log` とは別ファイルにすること。同じファイルに混ざると `jq` が途中で止まる。
 
 ## 技術的な仕組み
 
