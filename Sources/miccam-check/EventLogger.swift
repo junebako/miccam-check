@@ -78,8 +78,38 @@ final class EventLogger {
         do {
             fputs(try event.rendered() + "\n", stderr)
         } catch {
-            // イベントを黙って落とすより、1 行だけ JSON でなくなるほうがまし。
-            fputs("Error: Failed to encode \(kind) event: \(error)\n", stderr)
+            // イベントを黙って落とすより、失敗したことを記録する。素のテキストを
+            // 混ぜると jq がそこで止まるので、この 1 行も JSON にする。
+            // エンコードに失敗している状況なので JSONObject は使わず手で組む。
+            let message = "Failed to encode \(kind) event: \(error)"
+            fputs(
+                "{\"ts\":\(Self.literal(now())),\"event\":\"log_error\""
+                    + ",\"kind\":\(Self.literal(kind)),\"message\":\(Self.literal(message))}\n",
+                stderr)
         }
+    }
+
+    /// JSON の文字列リテラル (ダブルクォート込み)。
+    ///
+    /// error の説明文には何が入るか分からないため、素通しはしない。制御文字は
+    /// \u エスケープに倒す。Swift の String は妥当な UTF-8 なので、これで JSON になる。
+    private static func literal(_ value: String) -> String {
+        var result = "\""
+        for scalar in value.unicodeScalars {
+            switch scalar {
+            case "\"": result += "\\\""
+            case "\\": result += "\\\\"
+            case "\n": result += "\\n"
+            case "\r": result += "\\r"
+            case "\t": result += "\\t"
+            default:
+                if scalar.value < 0x20 {
+                    result += String(format: "\\u%04x", scalar.value)
+                } else {
+                    result.unicodeScalars.append(scalar)
+                }
+            }
+        }
+        return result + "\""
     }
 }

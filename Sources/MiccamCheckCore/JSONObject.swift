@@ -9,13 +9,13 @@ import Foundation
 ///
 /// 一方でエスケープ規則は自前で持たない。文字列は `JSONEncoder` に通して
 /// リテラルにする。
-public struct JSONObject {
+struct JSONObject {
     private var parts: [String] = []
 
-    public init() {}
+    init() {}
 
     /// 文字列。nil のときはキーを残したまま null を出す。
-    public mutating func put(_ key: String, _ value: String?) throws {
+    mutating func put(_ key: String, _ value: String?) throws {
         guard let value else {
             try putNull(key)
             return
@@ -23,31 +23,31 @@ public struct JSONObject {
         try append(key, Self.literal(value))
     }
 
-    public mutating func put(_ key: String, _ value: Bool) throws {
+    mutating func put(_ key: String, _ value: Bool) throws {
         try append(key, value ? "true" : "false")
     }
 
-    public mutating func put(_ key: String, _ value: Int) throws {
+    mutating func put(_ key: String, _ value: Int) throws {
         try append(key, String(value))
     }
 
-    public mutating func put(_ key: String, _ values: [String]) throws {
+    mutating func put(_ key: String, _ values: [String]) throws {
         let items = try values.map { try Self.literal($0) }
         try append(key, "[\(items.joined(separator: ","))]")
     }
 
     /// 描画済みの JSON 片 (入れ子のオブジェクトや配列) をそのまま入れる。
-    public mutating func put(_ key: String, rendered value: String) throws {
+    mutating func put(_ key: String, rendered value: String) throws {
         try append(key, value)
     }
 
     /// キーを残したまま null を出す。「値がない」ことを読み手に伝える必要がある場合に使う。
-    public mutating func putNull(_ key: String) throws {
+    mutating func putNull(_ key: String) throws {
         try append(key, "null")
     }
 
     /// 1 行の JSON オブジェクト。
-    public func render() -> String {
+    func render() -> String {
         "{\(parts.joined(separator: ","))}"
     }
 
@@ -70,6 +70,6 @@ public struct JSONObject {
     }
 }
 
-public enum LogEncodingError: Error {
+enum LogEncodingError: Error {
     case invalidUTF8
 }

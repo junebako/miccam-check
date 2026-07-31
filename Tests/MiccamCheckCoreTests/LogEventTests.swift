@@ -159,6 +159,38 @@ final class LogEventTests: XCTestCase {
         XCTAssertEqual(object["error"] as? String, "No such file or directory")
     }
 
+    /// output の末尾の改行を落とすのはイベント側の責務。
+    private func output(of raw: String) throws -> String {
+        let event = CallbackEvent(
+            ts: ts, trigger: .onActivate, command: "echo",
+            status: 0, output: raw, error: nil)
+        let object = try parse(try event.rendered())
+        guard let output = object["output"] as? String else {
+            throw NSError(domain: "LogEventTests", code: 2)
+        }
+        return output
+    }
+
+    func testCallbackKeepsInnerNewlinesAndDropsTrailingOne() throws {
+        XCTAssertEqual(try output(of: "line1\nline2\n"), "line1\nline2")
+    }
+
+    func testCallbackDropsRepeatedTrailingNewlines() throws {
+        XCTAssertEqual(try output(of: "a\n\n\n"), "a")
+    }
+
+    func testCallbackDropsTrailingCarriageReturnNewline() throws {
+        XCTAssertEqual(try output(of: "a\r\n"), "a")
+    }
+
+    func testCallbackKeepsEmptyOutputEmpty() throws {
+        XCTAssertEqual(try output(of: ""), "")
+    }
+
+    func testCallbackNewlineOnlyOutputBecomesEmpty() throws {
+        XCTAssertEqual(try output(of: "\n"), "")
+    }
+
     func testCallbackTriggerRawValues() {
         XCTAssertEqual(CallbackTrigger.onActivate.rawValue, "on_activate")
         XCTAssertEqual(CallbackTrigger.onDeactivate.rawValue, "on_deactivate")

@@ -168,8 +168,20 @@ public struct CallbackEvent: LogEvent {
         self.trigger = trigger
         self.command = command
         self.status = status
-        self.output = output
+        self.output = Self.trimmingTrailingNewlines(output)
         self.error = error
+    }
+
+    /// 末尾の改行だけを落とす。1 行出力のコマンドが空行を持つのを避ける。
+    /// 途中の改行は出力の一部なので残す。
+    private static func trimmingTrailingNewlines(_ string: String) -> String {
+        var result = string
+        // Swift では CRLF が 1 つの Character なので、"\n" だけを見ると
+        // "a\r\n" が落ちない。3 つとも明示的に比べる。
+        while let last = result.last, last == "\n" || last == "\r" || last == "\r\n" {
+            result.removeLast()
+        }
+        return result
     }
 
     public func rendered() throws -> String {
