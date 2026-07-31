@@ -159,6 +159,8 @@ macOS 14.2 で追加された `kAudioHardwarePropertyProcessObjectList` を使�
 
 ポーリングではなく、OS からのイベント通知をトリガーにする。RunLoop で待機。
 
+watch モードの診断出力は stderr に JSONL (1 行 1 JSON オブジェクト) で書き出す。イベントは `watch_start` / `state_change` / `callback` / `warning` の 4 種類で、いずれも `ts` と `event` を先頭のキーに持つ。フィールドの詳細と運用例は README.md の「ログ形式」節を参照。
+
 ### プロジェクト構成
 
 ```
@@ -167,16 +169,20 @@ miccam-check/
 ├── Package.swift
 ├── Sources/
 │   ├── MiccamCheckCore/
-│   │   └── MicUsage.swift        # マイク使用中判定の純粋関数
+│   │   ├── MicUsage.swift        # マイク使用中判定の純粋関数
+│   │   ├── JSONObject.swift      # キーの追加順に組み立てる JSON オブジェクト
+│   │   └── LogEvent.swift        # watch モードのログイベントの定義
 │   └── miccam-check/
 │       ├── main.swift            # エントリポイント、CLI 引数処理
 │       ├── CameraDetector.swift  # CoreMediaIO によるカメラ検出 + リスナー
 │       ├── MicDetector.swift     # CoreAudio によるマイク検出 + リスナー
 │       ├── AudioProcessInspector.swift  # Core Audio Process API によるプロセス列挙 + リスナー
-│       └── StateManager.swift    # 状態管理 + コールバック実行
+│       ├── StateManager.swift    # 状態管理 + コールバック実行
+│       └── EventLogger.swift     # 診断出力の書き出しと形式の切り替え
 ├── Tests/
 │   └── MiccamCheckCoreTests/
-│       └── MicUsageTests.swift
+│       ├── MicUsageTests.swift
+│       └── LogEventTests.swift
 ├── Makefile
 └── README.md
 ```
@@ -215,9 +221,9 @@ swift build -c release
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>~/Library/Logs/miccam-check.log</string>
+    <string>~/Library/Logs/miccam-check.jsonl</string>
     <key>StandardErrorPath</key>
-    <string>~/Library/Logs/miccam-check_error.log</string>
+    <string>~/Library/Logs/miccam-check.jsonl</string>
 </dict>
 </plist>
 ```

@@ -134,6 +134,12 @@ tail -f ~/Library/Logs/miccam-check.jsonl | jq -r '
 jq -c 'select(.event == "callback" and .status != 0)' ~/Library/Logs/miccam-check.jsonl
 ```
 
+コールバックの出力を読む (複数行の場合も `output` の `\n` がそのまま改行に戻る):
+
+```bash
+jq -r 'select(.event == "callback") | .output' ~/Library/Logs/miccam-check.jsonl
+```
+
 ワンショットモードの出力は JSONL ではない。`miccam-check` の stdout は従来どおり `{"camera":false,"mic":true}` の 1 行、`--verbose` は人間向けのテキストのまま。
 
 ## 特定アプリのマイク使用を無視する
