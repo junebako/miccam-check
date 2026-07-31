@@ -21,7 +21,8 @@ public struct AudioProcess: Equatable {
 public enum MicUsage {
     /// マイクが使用中かどうかを判定する。
     ///
-    /// 判定に迷いが生じる場合は常に使用中の側に倒す。
+    /// 情報が得られない場合は使用中の側に倒す。ただし「プロセス一覧を取得できて、
+    /// そこに誰もいない」は情報が得られた結果なので、使用中とは見なさない。
     ///
     /// - Parameters:
     ///   - deviceRunning: いずれかの入力デバイスが running かどうか
@@ -34,7 +35,11 @@ public enum MicUsage {
     ) -> Bool {
         guard deviceRunning else { return false }
         guard !ignoredBundleIDs.isEmpty else { return true }
-        guard let inputProcesses, !inputProcesses.isEmpty else { return true }
+        // Process API を参照できなかった場合だけ、デバイス単位の判定に委ねる。
+        guard let inputProcesses else { return true }
+        // 一覧が空なら誰も入力していない。デバイスが running のまま残ることが
+        // 実際にあるため (外部オーディオインターフェースなど)、ここで使用中に
+        // 倒すとライトが理由なく点きっぱなしになる。
         return inputProcesses.contains { !$0.isIgnored(by: ignoredBundleIDs) }
     }
 }

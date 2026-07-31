@@ -45,8 +45,9 @@ final class MicUsageTests: XCTestCase {
                 deviceRunning: true, inputProcesses: nil, ignoredBundleIDs: ignored))
     }
 
-    func testEmptyProcessListFallsBackToActive() {
-        XCTAssertTrue(
-            MicUsage.isActive(deviceRunning: true, inputProcesses: [], ignoredBundleIDs: ignored))
+    func testEmptyProcessListIsInactive() {
+        XCTAssertFalse(
+            MicUsage.isActive(deviceRunning: true, inputProcesses: [], ignoredBundleIDs: ignored),
+            "デバイスが running でもプロセス一覧が空なら誰も入力していない")
     }
 }
