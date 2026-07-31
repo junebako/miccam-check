@@ -115,6 +115,7 @@ watch モードの診断出力は JSONL (1 行 1 JSON オブジェクト) で st
 | `state_change` | 状態変化。デバウンス通過後に 1 回 |
 | `callback` | コールバックの実行結果。`status` は終了ステータス、`output` は子プロセスの stdout と stderr |
 | `warning` | リスナー登録の失敗など。動作は継続する |
+| `log_error` | ログイベントの組み立て自体に失敗したとき。通常は出ない |
 
 `mic.apps` が配列になるのは、`--ignore-mic-app` を指定していて、かつ Process API でプロセス一覧を取得できたときだけ。`--ignore-mic-app` を指定していない (Process API を参照しない) ときと、指定していても取得に失敗した環境では `null` になる。どちらも「調べて 0 件」ではなく「分からない」を意味する。
 
